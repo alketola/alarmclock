@@ -28,6 +28,8 @@ If the port is busy, it is usually the IDE's Serial Monitor: ask the user to clo
 - A new menu item needs both `MenuItem` and `MENU_LABELS` in `ui.cpp`. The tests open items by
   position (`Rig::open`), so inserting one shifts later indices.
 - The LCD is 16 columns; screen lines are cut to fit.
+- Waveform generators must stay within -amplitude..+amplitude. Calculate in `int32_t`: an
+  `int16_t` overflow wraps silently and can still sound right. No host test covers `src/sound`.
 - The net task blocks while connecting. While waiting for WPS it reads its queue only for
   `WPS_CANCEL`, so the UI must send that before asking the net task for anything else.
 

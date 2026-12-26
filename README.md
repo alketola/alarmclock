@@ -76,6 +76,7 @@ A hold is one second.
 **By hand:** choose "WiFi setup" and pick a network, or "Other..." to type its name. Passwords are
 at least 8 characters; leave it empty for an open network. The new network is saved only if the
 clock can connect to it.
+The clock remembers one network only, so a new one (by hand or WPS) replaces the old one.
 
 > **Important: the last character shown is only a candidate.** It is not part of the text until you
 > accept it with the **encoder press**. **Right** means "done" and does **not** accept the candidate.
@@ -132,5 +133,6 @@ The tone and waveform code in `src/sound` is MIT licensed (see `src/sound/LICENS
 
 ## Known issues
 
-- The sawtooth generator output is offset below zero and probably clips at its loudest.
+- The tone period is a whole number of samples, so the 2200 Hz setting plays at about 2286 Hz
+  (48000 / 21).
 - The WiFi password is shown on the LCD while you type it.
