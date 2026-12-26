@@ -19,8 +19,8 @@ SawtoothGen::SawtoothGen(int frequency, int sample_rate, uint16_t amplitude)
   : WaveGen(SAWTOOTH, frequency, sample_rate, amplitude) {}
 
 int32_t SawtoothGen::getSample() {
-  int period = sample_rate / frequency;
-  int16_t sample = ((int16_t)amplitude * 2 * ((int16_t)pos - period) / period) - amplitude;
+  int32_t period = sample_rate / frequency;
+  int32_t sample = (int32_t)amplitude * 2 * (int32_t)pos / period - amplitude;
   if (++pos >= period){ pos = 0; }
   return sample;
 }
