@@ -129,10 +129,12 @@ Set `TRACE_ENABLED` to `false` in `src/config.h` to switch the trace off.
 | Net | `src/net` | WiFi, WPS and time sync |
 | Sound | `src/sound` | amplifier |
 
-The tone and waveform code in `src/sound` is MIT licensed (see `src/sound/LICENSE.txt`).
-
 ## Known issues
 
 - The tone period is a whole number of samples, so the 2200 Hz setting plays at about 2286 Hz
   (48000 / 21).
 - The WiFi password is shown on the LCD while you type it.
+
+## License
+
+MIT, see `LICENSE`.
