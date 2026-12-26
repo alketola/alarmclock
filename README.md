@@ -1,7 +1,7 @@
 # ESP32 alarm clock
 
-Alarm clock for an ESP32 DevKit v1 with a 16x2 I2C LCD, rotary encoder with push button,
-two buttons and a MAX98357A amplifier.
+Alarm clock firmware for an ESP32 DevKit v1 with a 16x2 I2C LCD, rotary encoder with push button,
+two buttons and a MAX98357A amplifier. Time comes from the internet over WiFi.
 
 ## Wiring (defined in `src/config.h`)
 
@@ -21,42 +21,92 @@ GPIO12 must not be pulled high at reset. GPIO35 needs the pull-up on the encoder
 | Home | - | hold: alarm on/off | - | menu |
 | Ringing | - | snooze | stop | stop |
 | Snoozed | - | restart snooze | cancel | menu |
-| Menu | move | accept | back | accept |
+| Menu | move | accept | home | accept |
 | Set time/alarm | change value | next field / save | previous field (hold: cancel) | save |
+| Sync interval | change days | save | cancel | save |
 | WiFi list | move | accept | back | accept |
 | Text entry | change character | add character | delete (hold: cancel) | done (hold: a/A/0/symbol) |
+| WPS wait | - | - | cancel | - |
 
-In text entry only characters added with the encoder press are saved.
+Turning fast moves in steps of 5 when setting minutes or choosing characters.
+A hold is one second.
+
+## Menu
+
+| Item | What it does |
+|---|---|
+| Alarm time | set the time; saving also switches the alarm on |
+| Alarm on/off | toggle the alarm |
+| WiFi setup | scan, pick or type a network, enter the password |
+| WiFi WPS | get the network from the router's WPS button |
+| Set time | set hours and minutes by hand |
+| Sync now | fetch the time immediately |
+| Sync interval | 1 to 14 days, default 3 |
+
+## Behaviour
+
+- The alarm rings for at most 5 minutes. Snooze is 9 minutes. Stopping it keeps it on for the next day.
+- The time syncs at start-up and then at the chosen interval; a failed sync retries after 15 minutes.
+  The radio is off the rest of the time.
+- The time zone is Europe/Madrid (`TIMEZONE` in `src/config.h`).
+- The board has no battery clock: after a power cut the time is unknown until a sync or manual setting,
+  and the alarm does not ring before that.
+- Alarm settings, sync interval and WiFi credentials are kept in flash (NVS).
+
+## WiFi
+
+**By hand:** choose "WiFi setup" and pick a network, or "Other..." to type its name. In text entry,
+only characters added with the encoder press are saved. Passwords are at least 8 characters;
+leave it empty for an open network. The new network is saved only if the clock can connect to it.
+
+**WPS:** choose "WiFi WPS" and press the router's WPS button within two minutes.
+Push-button mode only; WPA3-only networks do not support WPS.
 
 ## Build and flash
+
+Needs the ESP32 Arduino core 3.3.x (tested with 3.3.13) and the LiquidCrystal_I2C library.
 
     arduino-cli compile --fqbn esp32:esp32:esp32doit-devkit-v1 .
     arduino-cli upload  --fqbn esp32:esp32:esp32doit-devkit-v1 -p /dev/ttyUSB0 .
 
-Needs the ESP32 core 3.3.x and the LiquidCrystal_I2C library.
+If the port is busy, close the Arduino IDE's Serial Monitor.
 
 ## Tests
 
     tests/run.sh
 
+Runs on the PC (needs g++ and Python 3). Covers menus, text entry, alarm logic and the diagram tool.
+Interrupts, LCD, WiFi and sound are checked on the board.
+
 ## Message diagrams
 
-Capture the serial port (115200 baud) to a file, then:
+The firmware prints every message between tasks on the serial port (115200 baud):
+
+    #T,<seq>,<microseconds>,<S sent|R received|F failed>,<from>,<to>,<type>
+    #D,<number of trace records dropped so far>
+
+Message contents are never printed. Capture the port to a file, then:
 
     tools/log2uml.py serial.log --exclude CLOCK_STATE SCREEN > diagram.puml
 
-## Tasks
+Set `TRACE_ENABLED` to `false` in `src/config.h` to switch the trace off.
 
-| Task | Owns |
-|---|---|
-| Input | encoder and buttons |
-| UI | menu state machine |
-| Display | LCD |
-| Clock | time and alarm |
-| Net | WiFi and NTP |
-| Sound | amplifier |
+## Structure
 
-WiFi name and password are entered on the device and kept in flash (NVS).
+`alarmclock.ino` creates the tasks. They communicate only through message queues (`src/bus`).
 
-Instead of typing them, choose "WiFi WPS" and press the WPS button on the router
-within two minutes. Left cancels. Only push-button WPS is supported.
+| Task | Folder | Owns |
+|---|---|---|
+| Input | `src/input` | encoder and buttons |
+| UI | `src/ui` | menu state machine |
+| Display | `src/display` | LCD |
+| Clock | `src/clock` | time and alarm |
+| Net | `src/net` | WiFi, WPS and time sync |
+| Sound | `src/sound` | amplifier |
+
+The tone and waveform code in `src/sound` is MIT licensed (see `src/sound/LICENSE.txt`).
+
+## Known issues
+
+- The sawtooth generator output is offset below zero and probably clips at its loudest.
+- The WiFi password is shown on the LCD while you type it.
