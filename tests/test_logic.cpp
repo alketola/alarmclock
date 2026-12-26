@@ -115,7 +115,7 @@ static void editTimeAndAlarm() {
   Msg m = r.take(MSG_SET_ALARM);
   assert(m.u.time.hour == 6 && m.u.time.minute == 59);
 
-  r.open(3);
+  r.open(4);
   r.key(KEY_OK);
   r.turn(1, true);            // fast turn: 30 -> 35
   r.key(KEY_RIGHT);           // save
@@ -183,6 +183,45 @@ static void typedNetworkName() {
   assert(r.ui.state() == Ui::MENU);
 }
 
+static void netStatus(Rig& r, NetStatus status) {
+  Msg m{}; m.type = MSG_NET_STATUS; m.u.status = status; r.ui.handle(m);
+}
+
+static void wpsSetup() {
+  Rig r;
+  r.open(3);
+  r.take(MSG_WPS_START);
+  assert(r.line(0, "Press router WPS"));
+  r.key(KEY_OK); r.key(KEY_RIGHT);
+  netStatus(r, NET_SYNCED);              // a background sync does not end the wait
+  assert(r.ui.state() == Ui::WPS_WAIT);
+  netStatus(r, NET_WPS_CONNECTING);
+  assert(r.ui.state() == Ui::CONNECTING);
+  netStatus(r, NET_SYNCED);
+  assert(r.line(0, "Time synced"));
+
+  r.key(KEY_OK);                         // close the notice
+  r.open(3);
+  r.take(MSG_WPS_START);
+  netStatus(r, NET_WPS_FAILED);
+  assert(r.line(0, "WPS failed"));
+
+  r.key(KEY_OK);
+  r.open(3);
+  r.take(MSG_WPS_START);
+  r.key(KEY_LEFT);
+  r.take(MSG_WPS_CANCEL);
+  assert(r.ui.state() == Ui::MENU);
+
+  r.key(KEY_LEFT);
+  r.open(3);
+  r.take(MSG_WPS_START);
+  r.clock.alarm = ALARM_RINGING;         // the alarm cancels WPS
+  r.tick();
+  r.take(MSG_WPS_CANCEL);
+  assert(r.ui.state() == Ui::HOME);
+}
+
 static void textEntryLimits() {
   TextEntry t;
   t.begin(3);
@@ -226,6 +265,6 @@ static void alarmLogic() {
 
 int main() {
   homeScreen(); menuNavigation(); alarmRinging(); snoozed(); editTimeAndAlarm();
-  wifiSetup(); typedNetworkName(); textEntryLimits(); alarmLogic();
+  wifiSetup(); typedNetworkName(); wpsSetup(); textEntryLimits(); alarmLogic();
   puts("logic tests passed");
 }

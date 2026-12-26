@@ -57,3 +57,6 @@ Capture the serial port (115200 baud) to a file, then:
 | Sound | amplifier |
 
 WiFi name and password are entered on the device and kept in flash (NVS).
+
+Instead of typing them, choose "WiFi WPS" and press the WPS button on the router
+within two minutes. Left cancels. Only push-button WPS is supported.

@@ -4,7 +4,10 @@
 #include <Arduino.h>
 #include <Preferences.h>
 #include <WiFi.h>
+#include <atomic>
 #include <esp_sntp.h>
+#include <esp_wifi.h>
+#include <esp_wps.h>
 #include <time.h>
 #include "../bus/bus.h"
 #include "../config.h"
@@ -76,8 +79,7 @@ void syncStored() {
 }
 
 // New credentials are saved only if the network accepts them.
-void tryCredentials(const char* ssid, const char* pass) {
-  report(NET_BUSY);
+NetStatus connectAndSave(const char* ssid, const char* pass) {
   NetStatus result = connectAndSync(ssid, pass);
   radioOff();
   if (result != NET_WIFI_FAILED) {
@@ -85,6 +87,87 @@ void tryCredentials(const char* ssid, const char* pass) {
     prefs.putString("pass", pass);
     schedule(result);
   }
+  return result;
+}
+
+void tryCredentials(const char* ssid, const char* pass) {
+  report(NET_BUSY);
+  report(connectAndSave(ssid, pass));
+}
+
+// WPS push button. The handler runs in the system event task: it fills wpsNetworks
+// and then sets wpsResult, which the net task polls.
+enum WpsResult { WPS_PENDING, WPS_OK, WPS_ERROR, WPS_OVERLAPPED };
+constexpr uint32_t WPS_LIMIT_MS = 130000;  // a little over the 2 minute WPS window
+
+struct Network { char ssid[33]; char pass[65]; };
+Network wpsNetworks[MAX_WPS_AP_CRED];
+int wpsCount = 0;
+std::atomic<int> wpsResult{ WPS_PENDING };
+
+void copyNetwork(Network& to, const uint8_t* ssid, const uint8_t* pass) {
+  to = {};  // the source fields need not be terminated
+  memcpy(to.ssid, ssid, sizeof(to.ssid) - 1);
+  memcpy(to.pass, pass, sizeof(to.pass) - 1);
+}
+
+void onWpsEvent(void*, esp_event_base_t, int32_t id, void* data) {
+  if (id == WIFI_EVENT_STA_WPS_ER_SUCCESS) {
+    // With several credentials they arrive in the event; with one, the driver
+    // has already stored it in the station configuration.
+    auto* event = static_cast<wifi_event_sta_wps_er_success_t*>(data);
+    wpsCount = 0;
+    if (event) {
+      for (int i = 0; i < event->ap_cred_cnt && i < MAX_WPS_AP_CRED; i++) {
+        copyNetwork(wpsNetworks[wpsCount++], event->ap_cred[i].ssid, event->ap_cred[i].passphrase);
+      }
+    }
+    if (wpsCount == 0) {
+      wifi_config_t config = {};
+      if (esp_wifi_get_config(WIFI_IF_STA, &config) == ESP_OK) {
+        copyNetwork(wpsNetworks[wpsCount++], config.sta.ssid, config.sta.password);
+      }
+    }
+    wpsResult = WPS_OK;
+  } else if (id == WIFI_EVENT_STA_WPS_ER_FAILED || id == WIFI_EVENT_STA_WPS_ER_TIMEOUT) {
+    wpsResult = WPS_ERROR;
+  } else if (id == WIFI_EVENT_STA_WPS_ER_PBC_OVERLAP) {
+    wpsResult = WPS_OVERLAPPED;
+  }
+}
+
+void wps() {
+  WiFi.mode(WIFI_STA);
+  WiFi.setAutoReconnect(false);
+  wpsResult = WPS_PENDING;
+  esp_event_handler_instance_t handler;
+  esp_event_handler_instance_register(WIFI_EVENT, ESP_EVENT_ANY_ID, onWpsEvent, nullptr, &handler);
+  esp_wps_config_t config = WPS_CONFIG_INIT_DEFAULT(WPS_TYPE_PBC);
+  bool started = esp_wifi_wps_enable(&config) == ESP_OK && esp_wifi_wps_start(0) == ESP_OK;
+
+  bool cancelled = false;
+  uint32_t start = millis();
+  Msg msg;
+  while (started && !cancelled && wpsResult == WPS_PENDING && millis() - start < WPS_LIMIT_MS) {
+    // The UI sends WPS_CANCEL before it can ask for anything else.
+    cancelled = bus_receive(ACT_NET, msg, pdMS_TO_TICKS(200)) && msg.type == MSG_WPS_CANCEL;
+  }
+  esp_wifi_wps_disable();
+  esp_event_handler_instance_unregister(WIFI_EVENT, ESP_EVENT_ANY_ID, handler);
+  WiFi.setAutoReconnect(true);
+  radioOff();
+  if (cancelled) return;
+
+  if (wpsResult != WPS_OK || wpsCount == 0) {
+    report(wpsResult == WPS_OVERLAPPED ? NET_WPS_OVERLAP : NET_WPS_FAILED);
+    return;
+  }
+  report(NET_WPS_CONNECTING);
+  NetStatus result = NET_WIFI_FAILED;
+  for (int i = 0; i < wpsCount && result == NET_WIFI_FAILED; i++) {
+    result = connectAndSave(wpsNetworks[i].ssid, wpsNetworks[i].pass);
+  }
+  memset(wpsNetworks, 0, sizeof(wpsNetworks));
   report(result);
 }
 
@@ -134,6 +217,7 @@ void netTask(void*) {
     if (bus_receive(ACT_NET, msg, pdMS_TO_TICKS(1000))) {
       switch (msg.type) {
         case MSG_WIFI_SCAN: scan(); break;
+        case MSG_WPS_START: wps(); break;
         case MSG_WIFI_SET: tryCredentials(msg.u.wifi.ssid, msg.u.wifi.pass); break;
         case MSG_SYNC_NOW: syncStored(); break;
         case MSG_SET_SYNC_DAYS:

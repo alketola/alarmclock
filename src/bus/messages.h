@@ -34,6 +34,8 @@ enum ActorId : uint8_t {
   X(SCAN_ITEM)     /* net -> ui: scan */ \
   X(SCAN_DONE)     /* net -> ui: scan.index = number of networks */ \
   X(WIFI_SET)      /* ui -> net: wifi */ \
+  X(WPS_START)     /* ui -> net */ \
+  X(WPS_CANCEL)    /* ui -> net */ \
   X(SYNC_NOW)      /* ui -> net */ \
   X(SET_SYNC_DAYS) /* ui -> net: days */ \
   X(NET_STATUS)    /* net -> ui: status */ \
@@ -50,7 +52,8 @@ enum MsgType : uint8_t {
 
 enum Key : uint8_t { KEY_LEFT, KEY_OK, KEY_RIGHT };
 enum AlarmState : uint8_t { ALARM_IDLE, ALARM_RINGING, ALARM_SNOOZED };
-enum NetStatus : uint8_t { NET_BUSY, NET_SYNCED, NET_NO_CONFIG, NET_WIFI_FAILED, NET_NTP_FAILED };
+enum NetStatus : uint8_t { NET_BUSY, NET_SYNCED, NET_NO_CONFIG, NET_WIFI_FAILED, NET_NTP_FAILED,
+  NET_WPS_CONNECTING, NET_WPS_FAILED, NET_WPS_OVERLAP };
 
 struct ClockState {
   bool timeValid;

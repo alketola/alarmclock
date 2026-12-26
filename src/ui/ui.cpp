@@ -5,9 +5,9 @@
 
 namespace {
 
-enum MenuItem { ITEM_ALARM, ITEM_ALARM_ONOFF, ITEM_WIFI, ITEM_TIME, ITEM_SYNC, ITEM_SYNC_DAYS, ITEM_COUNT };
+enum MenuItem { ITEM_ALARM, ITEM_ALARM_ONOFF, ITEM_WIFI, ITEM_WPS, ITEM_TIME, ITEM_SYNC, ITEM_SYNC_DAYS, ITEM_COUNT };
 const char* const MENU_LABELS[ITEM_COUNT] = {
-  "Alarm time", "Alarm on/off", "WiFi setup", "Set time", "Sync now", "Sync interval"
+  "Alarm time", "Alarm on/off", "WiFi setup", "WiFi WPS", "Set time", "Sync now", "Sync interval"
 };
 const char* const WEEKDAYS[7] = { "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat" };
 constexpr int NOTICE_SECONDS = 3;
@@ -62,7 +62,10 @@ void Ui::handle(const Msg& msg) {
 void Ui::onClock(const ClockState& clock) {
   bool startedRinging = clock.alarm == ALARM_RINGING && clock_.alarm != ALARM_RINGING;
   clock_ = clock;
-  if (startedRinging) state_ = HOME;  // the alarm takes over whatever was open
+  if (startedRinging) {  // the alarm takes over whatever was open
+    if (state_ == WPS_WAIT) command(ACT_NET, MSG_WPS_CANCEL);
+    state_ = HOME;
+  }
 
   // Several states can arrive within a second, so count second changes only.
   if (clock.second != lastSecond_) {
@@ -73,13 +76,25 @@ void Ui::onClock(const ClockState& clock) {
 
 void Ui::onNetStatus(NetStatus status) {
   if (status == NET_BUSY || !userWaits_) return;
+  if (state_ == WPS_WAIT) {
+    // Only WPS results count here; a background sync may still report.
+    if (status == NET_WPS_CONNECTING) {
+      state_ = CONNECTING;
+      return;
+    }
+    if (status != NET_WPS_FAILED && status != NET_WPS_OVERLAP) return;
+  } else if (status == NET_WPS_CONNECTING) {
+    return;
+  }
   userWaits_ = false;
-  if (state_ != CONNECTING) return;  // the user has moved on
+  if (state_ != CONNECTING && state_ != WPS_WAIT) return;  // the user has moved on
   switch (status) {
     case NET_SYNCED: notice("Time synced"); break;
     case NET_NO_CONFIG: notice("No WiFi set up", "Use WiFi setup"); break;
     case NET_WIFI_FAILED: notice("WiFi failed", "Check password"); break;
     case NET_NTP_FAILED: notice("Time sync failed"); break;
+    case NET_WPS_FAILED: notice("WPS failed", "Try again"); break;
+    case NET_WPS_OVERLAP: notice("WPS overlap", "Wait and retry"); break;
     default: break;
   }
 }
@@ -156,6 +171,14 @@ void Ui::onKey(Key key, bool hold) {
       if (key == KEY_LEFT) state_ = MENU;
       break;
 
+    case WPS_WAIT:
+      if (key == KEY_LEFT) {
+        command(ACT_NET, MSG_WPS_CANCEL);
+        userWaits_ = false;
+        state_ = MENU;
+      }
+      break;
+
     case WIFI_LIST:
       if (key == KEY_LEFT) state_ = MENU;
       else if (!hold) selectNetwork();
@@ -200,6 +223,11 @@ void Ui::selectMenuItem() {
       state_ = HOME;
       break;
     case ITEM_WIFI: startScan(); break;
+    case ITEM_WPS:
+      userWaits_ = true;
+      state_ = WPS_WAIT;
+      command(ACT_NET, MSG_WPS_START);
+      break;
     case ITEM_TIME:
       editHour_ = clock_.hour;
       editMinute_ = clock_.minute;
@@ -330,6 +358,10 @@ void Ui::render() {
       setLine(s, 1, buf);
       break;
     case SCANNING: setLine(s, 0, "Scanning WiFi..."); break;
+    case WPS_WAIT:
+      setLine(s, 0, "Press router WPS");
+      setLine(s, 1, "Left=cancel");
+      break;
     case WIFI_LIST:
       renderList(s, listIndex_, networkCount_ + 2, [this](int i) -> const char* {
         if (i < networkCount_) return networks_[i];
