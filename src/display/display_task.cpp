@@ -12,10 +12,15 @@ void displayTask(void*) {
   lcd.backlight();
 
   Screen shown{};
+  shown.backlight = true;
   Msg msg;
   for (;;) {
     if (!bus_receive(ACT_DISPLAY, msg) || msg.type != MSG_SCREEN) continue;
     const Screen& next = msg.u.screen;
+    if (next.backlight != shown.backlight) {
+      if (next.backlight) lcd.backlight();
+      else lcd.noBacklight();
+    }
     lcd.noBlink();
     lcd.noCursor();
     // Rewrite only changed lines to avoid flicker.

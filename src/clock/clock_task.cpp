@@ -4,6 +4,7 @@
 #include <sys/time.h>
 #include <time.h>
 #include "alarm_logic.h"
+#include "night_logic.h"
 #include "../bus/bus.h"
 #include "../config.h"
 
@@ -11,6 +12,7 @@ namespace {
 
 AlarmLogic alarmLogic;
 Preferences prefs;
+NightConfig nightConfig = { false, 22, 0, 7, 0, NIGHTLIGHT_DEFAULT_S };
 
 tm localNow() {
   time_t now = time(nullptr);
@@ -29,6 +31,17 @@ void saveAlarm() {
   prefs.putUChar("hour", alarmLogic.hour);
   prefs.putUChar("minute", alarmLogic.minute);
   prefs.putBool("enabled", alarmLogic.enabled);
+}
+
+void saveNight() {
+  prefs.putBytes("night", &nightConfig, sizeof(nightConfig));
+}
+
+// Keeps the default if nothing, or something of another size, is stored.
+void loadNight() {
+  if (prefs.getBytesLength("night") == sizeof(nightConfig)) {
+    prefs.getBytes("night", &nightConfig, sizeof(nightConfig));
+  }
 }
 
 // Manual setting: keeps the date if it is known.
@@ -65,6 +78,8 @@ void publish() {
   s.alarmEnabled = alarmLogic.enabled;
   s.alarm = alarmLogic.state();
   s.snoozeLeftS = alarmLogic.snoozeLeftS(millis());
+  s.nightConfig = nightConfig;
+  s.night = isNight(nightConfig, s.timeValid, t.tm_hour, t.tm_min);
   bus_send(ACT_CLOCK, ACT_UI, msg);
 }
 
@@ -83,6 +98,8 @@ void clockTask(void*) {
   alarmLogic.hour = prefs.getUChar("hour", 7);
   alarmLogic.minute = prefs.getUChar("minute", 0);
   alarmLogic.enabled = prefs.getBool("enabled", false);
+
+  loadNight();
 
   AlarmState sounding = ALARM_IDLE;
   int lastSecond = -1;
@@ -105,6 +122,10 @@ void clockTask(void*) {
         case MSG_SET_TIME:
           setTimeOfDay(msg.u.time.hour, msg.u.time.minute);
           alarmLogic.skipMinute(stampOf(localNow()));
+          break;
+        case MSG_SET_NIGHT:
+          nightConfig = msg.u.night;
+          saveNight();
           break;
         case MSG_SNOOZE: alarmLogic.snooze(millis()); break;
         case MSG_STOP_ALARM: alarmLogic.stop(); break;

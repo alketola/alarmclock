@@ -26,6 +26,7 @@ GPIO12 must not be pulled high at reset. GPIO35 needs the pull-up on the encoder
 | Sync interval | change days | save | cancel | save |
 | WiFi list | move | accept | back | accept |
 | Text entry | change character | add character | delete (hold: cancel) | done (hold: a/A/0/symbol) |
+| Backlight menu | move | accept | back (hold: home) | accept |
 | WPS wait | - | - | cancel | - |
 
 Turning fast moves in steps of 5 when setting minutes or choosing characters.
@@ -42,22 +43,45 @@ A hold is one second.
 | Set time | set hours and minutes by hand |
 | Sync now | fetch the time immediately |
 | Sync interval | 1 to 14 days, default 3 |
+| Backlight | night settings, below |
+
+## Backlight at night
+
+| Item in "Backlight" | Range | Default |
+|---|---|---|
+| Night mode | on / off | off |
+| Light off at | HH:MM | 22:00 |
+| Light on at | HH:MM | 07:00 |
+| Nightlight time | 5 to 600 s | 35 s |
+
+- In the dark, the first press or turn only turns the light on. Each input restarts the Nightlight time.
+- When it runs out only the light goes off; the screen stays.
+- A ringing alarm turns the light on, and the first press snoozes or stops it.
+- At night, Left on the home screen turns the light off at once.
+- While the time is unknown the light stays on.
 
 ## Behaviour
 
 - The alarm rings for at most 5 minutes. Snooze is 9 minutes. Stopping it keeps it on for the next day.
 - The time syncs at start-up and then at the chosen interval; a failed sync retries after 15 minutes.
   The radio is off the rest of the time.
+- After 10 minutes without input any screen returns home and unsaved input is discarded.
 - The time zone is Europe/Madrid (`TIMEZONE` in `src/config.h`).
 - The board has no battery clock: after a power cut the time is unknown until a sync or manual setting,
   and the alarm does not ring before that.
-- Alarm settings, sync interval and WiFi credentials are kept in flash (NVS).
+- Alarm and night settings, sync interval and WiFi credentials are kept in flash (NVS).
 
 ## WiFi
 
-**By hand:** choose "WiFi setup" and pick a network, or "Other..." to type its name. In text entry,
-only characters added with the encoder press are saved. Passwords are at least 8 characters;
-leave it empty for an open network. The new network is saved only if the clock can connect to it.
+**By hand:** choose "WiFi setup" and pick a network, or "Other..." to type its name. Passwords are
+at least 8 characters; leave it empty for an open network. The new network is saved only if the
+clock can connect to it.
+
+> **Important: the last character shown is only a candidate.** It is not part of the text until you
+> accept it with the **encoder press**. **Right** means "done" and does **not** accept the candidate.
+>
+> To enter each character: turn to choose it, then press the encoder. After the last one, check the
+> count on the top line (an 11-character password shows `Password 11/63`), then press Right.
 
 **WPS:** choose "WiFi WPS" and press the router's WPS button within two minutes.
 Push-button mode only; WPA3-only networks do not support WPS.

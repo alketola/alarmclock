@@ -13,6 +13,7 @@ public:
 
   enum State {
     HOME, MENU, EDIT_ALARM, EDIT_TIME, EDIT_DAYS,
+    NIGHT_MENU, EDIT_LIGHT_OFF, EDIT_LIGHT_ON, EDIT_LIGHT_SECONDS,
     SCANNING, WPS_WAIT, WIFI_LIST, ENTER_SSID, ENTER_PASS, CONNECTING, NOTICE
   };
   State state() const { return state_; }
@@ -24,6 +25,12 @@ private:
   void onNetStatus(NetStatus status);
 
   void openMenu();
+  bool lit() const;
+  bool wake();
+  void goHome();
+  void selectNightItem();
+  void editTime(State state, int hour, int minute);
+  void sendNight(const NightConfig& config);
   void selectMenuItem();
   void startScan();
   void selectNetwork();
@@ -44,6 +51,9 @@ private:
 
   int editHour_ = 0, editMinute_ = 0, editField_ = 0;
   int days_ = 3, editDays_ = 3;
+  int nightIndex_ = 0, editSeconds_ = 0;
+  int lightLeftS_ = 0;  // nightlight time remaining
+  int idleS_ = 0;       // since the last input
 
   char networks_[MAX_SCAN][SSID_LEN + 1] = {};
   int networkCount_ = 0, listIndex_ = 0;

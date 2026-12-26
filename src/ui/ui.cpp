@@ -5,9 +5,10 @@
 
 namespace {
 
-enum MenuItem { ITEM_ALARM, ITEM_ALARM_ONOFF, ITEM_WIFI, ITEM_WPS, ITEM_TIME, ITEM_SYNC, ITEM_SYNC_DAYS, ITEM_COUNT };
+enum MenuItem { ITEM_ALARM, ITEM_ALARM_ONOFF, ITEM_WIFI, ITEM_WPS, ITEM_TIME, ITEM_SYNC, ITEM_SYNC_DAYS, ITEM_BACKLIGHT, ITEM_COUNT };
+enum NightItem { NIGHT_MODE, NIGHT_OFF_AT, NIGHT_ON_AT, NIGHT_LIGHT_TIME, NIGHT_COUNT };
 const char* const MENU_LABELS[ITEM_COUNT] = {
-  "Alarm time", "Alarm on/off", "WiFi setup", "WiFi WPS", "Set time", "Sync now", "Sync interval"
+  "Alarm time", "Alarm on/off", "WiFi setup", "WiFi WPS", "Set time", "Sync now", "Sync interval", "Backlight"
 };
 const char* const WEEKDAYS[7] = { "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat" };
 constexpr int NOTICE_SECONDS = 3;
@@ -37,8 +38,12 @@ void renderList(Screen& s, int index, int count, Label label) {
 
 void Ui::handle(const Msg& msg) {
   switch (msg.type) {
-    case MSG_TURN: onTurn(msg.u.turn.delta, msg.u.turn.fast); break;
-    case MSG_KEY: onKey(msg.u.key.key, msg.u.key.hold); break;
+    case MSG_TURN:
+      if (wake()) onTurn(msg.u.turn.delta, msg.u.turn.fast);
+      break;
+    case MSG_KEY:
+      if (wake()) onKey(msg.u.key.key, msg.u.key.hold);
+      break;
     case MSG_CLOCK_STATE: onClock(msg.u.clock); break;
     case MSG_NET_STATUS: onNetStatus(msg.u.status); break;
     case MSG_NET_CONFIG: days_ = msg.u.days; break;
@@ -59,6 +64,26 @@ void Ui::handle(const Msg& msg) {
   render();
 }
 
+bool Ui::lit() const {
+  return !clock_.night || clock_.alarm == ALARM_RINGING || lightLeftS_ > 0;
+}
+
+// Every input restarts both timers. Returns false if the input only turned the light on.
+bool Ui::wake() {
+  bool wasLit = lit();
+  idleS_ = 0;
+  lightLeftS_ = clock_.nightConfig.lightSeconds;
+  return wasLit;
+}
+
+// Leaves whatever is open and discards unsaved input.
+void Ui::goHome() {
+  if (state_ == WPS_WAIT) command(ACT_NET, MSG_WPS_CANCEL);
+  userWaits_ = false;
+  entry_.begin(PASS_LEN);
+  state_ = HOME;
+}
+
 void Ui::onClock(const ClockState& clock) {
   bool startedRinging = clock.alarm == ALARM_RINGING && clock_.alarm != ALARM_RINGING;
   clock_ = clock;
@@ -71,6 +96,8 @@ void Ui::onClock(const ClockState& clock) {
   if (clock.second != lastSecond_) {
     lastSecond_ = clock.second;
     if (state_ == NOTICE && --noticeSeconds_ <= 0) state_ = HOME;
+    if (lightLeftS_ > 0) lightLeftS_--;
+    if (state_ != HOME && ++idleS_ >= IDLE_HOME_S) goHome();
   }
 }
 
@@ -106,8 +133,14 @@ void Ui::onTurn(int delta, bool fast) {
     // In lists, clockwise moves up.
     case MENU: menuIndex_ = clamp(menuIndex_ - delta, 0, ITEM_COUNT - 1); break;
     case WIFI_LIST: listIndex_ = clamp(listIndex_ - delta, 0, networkCount_ + 1); break;
+    case NIGHT_MENU: nightIndex_ = clamp(nightIndex_ - delta, 0, NIGHT_COUNT - 1); break;
+    case EDIT_LIGHT_SECONDS:
+      editSeconds_ = clamp(editSeconds_ + accelerated * NIGHTLIGHT_STEP_S, NIGHTLIGHT_MIN_S, NIGHTLIGHT_MAX_S);
+      break;
     case EDIT_ALARM:
     case EDIT_TIME:
+    case EDIT_LIGHT_OFF:
+    case EDIT_LIGHT_ON:
       if (editField_ == 0) editHour_ = wrap(editHour_ + delta, 24);
       else editMinute_ = wrap(editMinute_ + accelerated, 60);
       break;
@@ -127,6 +160,7 @@ void Ui::onKey(Key key, bool hold) {
   switch (state_) {
     case HOME:
       if (key == KEY_RIGHT && !hold) openMenu();
+      else if (key == KEY_LEFT && clock_.night && clock_.alarm == ALARM_IDLE) lightLeftS_ = 0;
       else if (clock_.alarm == ALARM_SNOOZED) {
         if (key == KEY_OK) command(ACT_CLOCK, MSG_SNOOZE);
         if (key == KEY_LEFT) command(ACT_CLOCK, MSG_STOP_ALARM);
@@ -140,10 +174,27 @@ void Ui::onKey(Key key, bool hold) {
       else if (!hold) selectMenuItem();
       break;
 
+    case NIGHT_MENU:
+      if (key == KEY_LEFT) state_ = hold ? HOME : MENU;
+      else if (!hold) selectNightItem();
+      break;
+
+    case EDIT_LIGHT_SECONDS:
+      if (key != KEY_LEFT) {
+        NightConfig config = clock_.nightConfig;
+        config.lightSeconds = editSeconds_;
+        sendNight(config);
+      }
+      state_ = NIGHT_MENU;
+      break;
+
     case EDIT_ALARM:
     case EDIT_TIME:
+    case EDIT_LIGHT_OFF:
+    case EDIT_LIGHT_ON:
       if (key == KEY_LEFT) {
-        if (hold || editField_ == 0) state_ = MENU;
+        bool night = state_ == EDIT_LIGHT_OFF || state_ == EDIT_LIGHT_ON;
+        if (hold || editField_ == 0) state_ = night ? NIGHT_MENU : MENU;
         else editField_ = 0;
       } else if (key == KEY_RIGHT) {
         saveEdit();
@@ -212,12 +263,7 @@ void Ui::openMenu() {
 
 void Ui::selectMenuItem() {
   switch (menuIndex_) {
-    case ITEM_ALARM:
-      editHour_ = clock_.alarmHour;
-      editMinute_ = clock_.alarmMinute;
-      editField_ = 0;
-      state_ = EDIT_ALARM;
-      break;
+    case ITEM_ALARM: editTime(EDIT_ALARM, clock_.alarmHour, clock_.alarmMinute); break;
     case ITEM_ALARM_ONOFF:
       command(ACT_CLOCK, MSG_TOGGLE_ALARM);
       state_ = HOME;
@@ -228,12 +274,7 @@ void Ui::selectMenuItem() {
       state_ = WPS_WAIT;
       command(ACT_NET, MSG_WPS_START);
       break;
-    case ITEM_TIME:
-      editHour_ = clock_.hour;
-      editMinute_ = clock_.minute;
-      editField_ = 0;
-      state_ = EDIT_TIME;
-      break;
+    case ITEM_TIME: editTime(EDIT_TIME, clock_.hour, clock_.minute); break;
     case ITEM_SYNC:
       userWaits_ = true;
       state_ = CONNECTING;
@@ -243,7 +284,42 @@ void Ui::selectMenuItem() {
       editDays_ = days_;
       state_ = EDIT_DAYS;
       break;
+    case ITEM_BACKLIGHT:
+      nightIndex_ = 0;
+      state_ = NIGHT_MENU;
+      break;
   }
+}
+
+void Ui::editTime(State state, int hour, int minute) {
+  editHour_ = hour;
+  editMinute_ = minute;
+  editField_ = 0;
+  state_ = state;
+}
+
+void Ui::selectNightItem() {
+  NightConfig config = clock_.nightConfig;
+  switch (nightIndex_) {
+    case NIGHT_MODE:
+      config.enabled = !config.enabled;
+      sendNight(config);
+      break;
+    case NIGHT_OFF_AT: editTime(EDIT_LIGHT_OFF, config.offHour, config.offMinute); break;
+    case NIGHT_ON_AT: editTime(EDIT_LIGHT_ON, config.onHour, config.onMinute); break;
+    case NIGHT_LIGHT_TIME:
+      editSeconds_ = config.lightSeconds;
+      state_ = EDIT_LIGHT_SECONDS;
+      break;
+  }
+}
+
+void Ui::sendNight(const NightConfig& config) {
+  clock_.nightConfig = config;  // shown at once; the clock task confirms it
+  Msg msg{};
+  msg.type = MSG_SET_NIGHT;
+  msg.u.night = config;
+  send_(ACT_CLOCK, msg);
 }
 
 void Ui::startScan() {
@@ -289,6 +365,19 @@ void Ui::saveText() {
 }
 
 void Ui::saveEdit() {
+  if (state_ == EDIT_LIGHT_OFF || state_ == EDIT_LIGHT_ON) {
+    NightConfig config = clock_.nightConfig;
+    if (state_ == EDIT_LIGHT_OFF) {
+      config.offHour = editHour_;
+      config.offMinute = editMinute_;
+    } else {
+      config.onHour = editHour_;
+      config.onMinute = editMinute_;
+    }
+    sendNight(config);
+    state_ = NIGHT_MENU;
+    return;
+  }
   Msg msg{};
   msg.type = state_ == EDIT_ALARM ? MSG_SET_ALARM : MSG_SET_TIME;
   msg.u.time.hour = editHour_;
@@ -343,9 +432,27 @@ void Ui::render() {
     case MENU:
       renderList(s, menuIndex_, ITEM_COUNT, [](int i) { return MENU_LABELS[i]; });
       break;
+    case NIGHT_MENU: {
+      const char* mode = clock_.nightConfig.enabled ? "Night mode: on" : "Night mode: off";
+      renderList(s, nightIndex_, NIGHT_COUNT, [mode](int i) -> const char* {
+        const char* const labels[NIGHT_COUNT] = { mode, "Light off at", "Light on at", "Nightlight time" };
+        return labels[i];
+      });
+      break;
+    }
+    case EDIT_LIGHT_SECONDS:
+      setLine(s, 0, "Nightlight time");
+      snprintf(buf, sizeof(buf), "%d seconds", editSeconds_);
+      setLine(s, 1, buf);
+      break;
     case EDIT_ALARM:
     case EDIT_TIME:
-      setLine(s, 0, state_ == EDIT_ALARM ? "Alarm time" : "Set time");
+    case EDIT_LIGHT_OFF:
+    case EDIT_LIGHT_ON:
+      setLine(s, 0, state_ == EDIT_ALARM      ? "Alarm time"
+                    : state_ == EDIT_TIME     ? "Set time"
+                    : state_ == EDIT_LIGHT_OFF ? "Light off at"
+                                               : "Light on at");
       snprintf(buf, sizeof(buf), "%02d:%02d", editHour_, editMinute_);
       setLine(s, 1, buf);
       s.cursor = true;
@@ -392,6 +499,7 @@ void Ui::render() {
       break;
   }
 
+  s.backlight = lit();
   if (memcmp(&s, &shown_, sizeof(s)) == 0) return;
   shown_ = s;
   Msg msg{};

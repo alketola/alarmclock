@@ -32,6 +32,13 @@ constexpr int FAST_STEP = 5;
 constexpr uint32_t SNOOZE_MS = 9UL * 60 * 1000;
 constexpr uint32_t RING_LIMIT_MS = 5UL * 60 * 1000;
 
+// Backlight
+constexpr uint16_t NIGHTLIGHT_DEFAULT_S = 35;  // how long one input lights a dark display
+constexpr uint16_t NIGHTLIGHT_MIN_S = 5;
+constexpr uint16_t NIGHTLIGHT_MAX_S = 600;
+constexpr uint16_t NIGHTLIGHT_STEP_S = 5;
+constexpr uint16_t IDLE_HOME_S = 600;  // any screen returns home after this without input
+
 // Time sync
 constexpr const char* TIMEZONE = "CET-1CEST,M3.5.0,M10.5.0/3";  // Europe/Madrid
 constexpr const char* NTP_SERVER_1 = "pool.ntp.org";

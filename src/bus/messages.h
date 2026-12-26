@@ -41,7 +41,8 @@ enum ActorId : uint8_t {
   X(NET_STATUS)    /* net -> ui: status */ \
   X(NET_CONFIG)    /* net -> ui: days */ \
   X(SOUND_START)   /* clock -> sound */ \
-  X(SOUND_STOP)    /* clock -> sound */
+  X(SOUND_STOP)    /* clock -> sound */ \
+  X(SET_NIGHT)     /* ui -> clock: night */
 
 enum MsgType : uint8_t {
 #define X(name) MSG_##name,
@@ -55,6 +56,13 @@ enum AlarmState : uint8_t { ALARM_IDLE, ALARM_RINGING, ALARM_SNOOZED };
 enum NetStatus : uint8_t { NET_BUSY, NET_SYNCED, NET_NO_CONFIG, NET_WIFI_FAILED, NET_NTP_FAILED,
   NET_WPS_CONNECTING, NET_WPS_FAILED, NET_WPS_OVERLAP };
 
+// The backlight is off from off-time until on-time, which may cross midnight.
+struct NightConfig {
+  bool enabled;
+  uint8_t offHour, offMinute, onHour, onMinute;
+  uint16_t lightSeconds;
+};
+
 struct ClockState {
   bool timeValid;
   uint8_t hour, minute, second;
@@ -64,10 +72,13 @@ struct ClockState {
   bool alarmEnabled;
   AlarmState alarm;
   uint16_t snoozeLeftS;
+  NightConfig nightConfig;
+  bool night;  // true between off-time and on-time
 };
 
 struct Screen {
   char line[2][TEXT_COLS + 1];
+  bool backlight;
   bool cursor;
   uint8_t cursorCol, cursorRow;
 };
@@ -86,5 +97,6 @@ struct Msg {
     struct { char ssid[SSID_LEN + 1]; char pass[PASS_LEN + 1]; } wifi;
     NetStatus status;
     uint8_t days;
+    NightConfig night;
   } u;
 };

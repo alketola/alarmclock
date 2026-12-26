@@ -5,6 +5,7 @@
 #include <string>
 #include <vector>
 #include "../src/clock/alarm_logic.h"
+#include "../src/clock/night_logic.h"
 #include "../src/config.h"
 #include "../src/ui/ui.h"
 
@@ -263,8 +264,106 @@ static void alarmLogic() {
   assert(a.state() == ALARM_IDLE);
 }
 
+static void nightTimes() {
+  NightConfig c = { true, 22, 0, 7, 0, 35 };   // crosses midnight
+  assert(!isNight(c, true, 21, 59) && isNight(c, true, 22, 0));
+  assert(isNight(c, true, 0, 0) && isNight(c, true, 6, 59) && !isNight(c, true, 7, 0));
+  assert(!isNight(c, false, 23, 0));
+  c = { true, 1, 0, 5, 0, 35 };
+  assert(isNight(c, true, 3, 0) && !isNight(c, true, 0, 59) && !isNight(c, true, 5, 0));
+  c = { true, 8, 0, 8, 0, 35 };
+  assert(!isNight(c, true, 8, 0));
+  c = { false, 22, 0, 7, 0, 35 };
+  assert(!isNight(c, true, 23, 0));
+}
+
+static void night(Rig& r) {
+  r.clock.nightConfig = { true, 22, 0, 7, 0, 35 };
+  r.clock.night = true;
+  r.tick();
+}
+
+static void nightlight() {
+  Rig r;
+  assert(r.screen.backlight);
+  night(r);
+  assert(!r.screen.backlight);
+  r.key(KEY_RIGHT);                       // only wakes
+  assert(r.screen.backlight && r.ui.state() == Ui::HOME);
+  r.key(KEY_RIGHT);
+  assert(r.ui.state() == Ui::MENU);
+  for (int i = 0; i < 34; i++) r.tick();
+  assert(r.screen.backlight);
+  r.tick();
+  assert(!r.screen.backlight && r.ui.state() == Ui::MENU);  // screen is kept
+  r.turn(-1);                             // a turn only wakes too
+  assert(r.screen.backlight && r.line(0, ">Alarm time"));
+
+  r.key(KEY_LEFT);                        // home, still lit
+  r.key(KEY_LEFT);                        // shortcut: light off at once
+  assert(!r.screen.backlight && r.sent.empty());
+  r.key(KEY_OK, true);                    // a hold only wakes: alarm not toggled
+  assert(r.screen.backlight && r.sent.empty());
+}
+
+static void alarmAtNight() {
+  Rig r;
+  night(r);
+  r.clock.alarm = ALARM_RINGING;
+  r.tick();
+  assert(r.screen.backlight);
+  r.key(KEY_OK);                          // acts at once
+  r.take(MSG_SNOOZE);
+}
+
+static void idleReturnsHome() {
+  Rig r;
+  r.key(KEY_RIGHT);
+  for (int i = 0; i < IDLE_HOME_S - 1; i++) r.tick();
+  r.turn(-1);                             // input restarts the timer
+  for (int i = 0; i < IDLE_HOME_S - 1; i++) r.tick();
+  assert(r.ui.state() == Ui::MENU);
+  r.tick();
+  assert(r.ui.state() == Ui::HOME && r.sent.empty());
+}
+
+static void backlightMenu() {
+  Rig r;
+  r.clock.nightConfig = { false, 22, 0, 7, 0, 35 };
+  r.tick();
+  r.open(7);
+  assert(r.ui.state() == Ui::NIGHT_MENU && r.line(0, ">Night mode: off"));
+  r.key(KEY_OK);
+  assert(r.take(MSG_SET_NIGHT).u.night.enabled && r.line(0, ">Night mode: on"));
+
+  r.turn(-1); r.key(KEY_OK);              // light off at
+  r.turn(1); r.key(KEY_OK); r.turn(1); r.key(KEY_OK);
+  NightConfig c = r.take(MSG_SET_NIGHT).u.night;
+  assert(c.offHour == 23 && c.offMinute == 1 && r.ui.state() == Ui::NIGHT_MENU);
+
+  r.turn(-1); r.key(KEY_OK); r.turn(-1); r.key(KEY_RIGHT);  // light on at
+  c = r.take(MSG_SET_NIGHT).u.night;
+  assert(c.onHour == 6 && c.onMinute == 0 && c.offHour == 23);
+
+  r.turn(-1); r.key(KEY_OK);              // nightlight time
+  r.turn(1); r.key(KEY_OK);
+  assert(r.take(MSG_SET_NIGHT).u.night.lightSeconds == 40);
+  r.key(KEY_OK);
+  for (int i = 0; i < 40; i++) r.turn(-1, true);
+  r.key(KEY_OK);
+  assert(r.take(MSG_SET_NIGHT).u.night.lightSeconds == NIGHTLIGHT_MIN_S);
+  r.key(KEY_OK);
+  for (int i = 0; i < 40; i++) r.turn(1, true);
+  r.key(KEY_OK);
+  assert(r.take(MSG_SET_NIGHT).u.night.lightSeconds == NIGHTLIGHT_MAX_S);
+
+  r.key(KEY_LEFT);
+  assert(r.ui.state() == Ui::MENU && r.line(1, ">Backlight"));
+}
+
 int main() {
   homeScreen(); menuNavigation(); alarmRinging(); snoozed(); editTimeAndAlarm();
   wifiSetup(); typedNetworkName(); wpsSetup(); textEntryLimits(); alarmLogic();
+  nightTimes(); nightlight(); alarmAtNight(); idleReturnsHome(); backlightMenu();
   puts("logic tests passed");
 }
