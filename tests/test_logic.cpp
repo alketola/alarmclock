@@ -265,20 +265,22 @@ static void alarmLogic() {
 }
 
 static void nightTimes() {
-  NightConfig c = { true, 22, 0, 7, 0, 35 };   // crosses midnight
+  NightConfig c = { NIGHTMODE_PROG, 22, 0, 7, 0, 35 };   // crosses midnight
   assert(!isNight(c, true, 21, 59) && isNight(c, true, 22, 0));
   assert(isNight(c, true, 0, 0) && isNight(c, true, 6, 59) && !isNight(c, true, 7, 0));
   assert(!isNight(c, false, 23, 0));
-  c = { true, 1, 0, 5, 0, 35 };
+  c = { NIGHTMODE_PROG, 1, 0, 5, 0, 35 };
   assert(isNight(c, true, 3, 0) && !isNight(c, true, 0, 59) && !isNight(c, true, 5, 0));
-  c = { true, 8, 0, 8, 0, 35 };
+  c = { NIGHTMODE_PROG, 8, 0, 8, 0, 35 };
   assert(!isNight(c, true, 8, 0));
-  c = { false, 22, 0, 7, 0, 35 };
+  c = { NIGHTMODE_OFF, 22, 0, 7, 0, 35 };
   assert(!isNight(c, true, 23, 0));
+  c = { NIGHTMODE_ON, 22, 0, 7, 0, 35 };      // day, night and unknown time
+  assert(isNight(c, true, 12, 0) && isNight(c, true, 23, 0) && isNight(c, false, 0, 0));
 }
 
 static void night(Rig& r) {
-  r.clock.nightConfig = { true, 22, 0, 7, 0, 35 };
+  r.clock.nightConfig = { NIGHTMODE_PROG, 22, 0, 7, 0, 35 };
   r.clock.night = true;
   r.tick();
 }
@@ -329,12 +331,16 @@ static void idleReturnsHome() {
 
 static void backlightMenu() {
   Rig r;
-  r.clock.nightConfig = { false, 22, 0, 7, 0, 35 };
+  r.clock.nightConfig = { NIGHTMODE_OFF, 22, 0, 7, 0, 35 };
   r.tick();
   r.open(7);
-  assert(r.ui.state() == Ui::NIGHT_MENU && r.line(0, ">Night mode: off"));
+  assert(r.ui.state() == Ui::NIGHT_MENU && r.line(0, ">Night mode:off"));
   r.key(KEY_OK);
-  assert(r.take(MSG_SET_NIGHT).u.night.enabled && r.line(0, ">Night mode: on"));
+  assert(r.take(MSG_SET_NIGHT).u.night.mode == NIGHTMODE_PROG && r.line(0, ">Night mode:prog"));
+  r.key(KEY_OK);
+  assert(r.take(MSG_SET_NIGHT).u.night.mode == NIGHTMODE_ON && r.line(0, ">Night mode:on"));
+  r.key(KEY_OK);
+  assert(r.take(MSG_SET_NIGHT).u.night.mode == NIGHTMODE_OFF && r.line(0, ">Night mode:off"));
 
   r.turn(-1); r.key(KEY_OK);              // light off at
   r.turn(1); r.key(KEY_OK); r.turn(1); r.key(KEY_OK);

@@ -56,9 +56,12 @@ enum AlarmState : uint8_t { ALARM_IDLE, ALARM_RINGING, ALARM_SNOOZED };
 enum NetStatus : uint8_t { NET_BUSY, NET_SYNCED, NET_NO_CONFIG, NET_WIFI_FAILED, NET_NTP_FAILED,
   NET_WPS_CONNECTING, NET_WPS_FAILED, NET_WPS_OVERLAP };
 
-// The backlight is off from off-time until on-time, which may cross midnight.
+// OFF: backlight always on. PROG: off from off-time until on-time, which may cross midnight.
+// ON: backlight always off. OFF and PROG keep the values of the earlier bool stored in NVS.
+enum NightMode : uint8_t { NIGHTMODE_OFF, NIGHTMODE_PROG, NIGHTMODE_ON };
+
 struct NightConfig {
-  bool enabled;
+  NightMode mode;
   uint8_t offHour, offMinute, onHour, onMinute;
   uint16_t lightSeconds;
 };
@@ -73,7 +76,7 @@ struct ClockState {
   AlarmState alarm;
   uint16_t snoozeLeftS;
   NightConfig nightConfig;
-  bool night;  // true between off-time and on-time
+  bool night;  // true when the backlight should be off
 };
 
 struct Screen {

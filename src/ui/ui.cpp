@@ -302,7 +302,7 @@ void Ui::selectNightItem() {
   NightConfig config = clock_.nightConfig;
   switch (nightIndex_) {
     case NIGHT_MODE:
-      config.enabled = !config.enabled;
+      config.mode = static_cast<NightMode>((config.mode + 1) % 3);  // off, prog, on
       sendNight(config);
       break;
     case NIGHT_OFF_AT: editTime(EDIT_LIGHT_OFF, config.offHour, config.offMinute); break;
@@ -433,7 +433,9 @@ void Ui::render() {
       renderList(s, menuIndex_, ITEM_COUNT, [](int i) { return MENU_LABELS[i]; });
       break;
     case NIGHT_MENU: {
-      const char* mode = clock_.nightConfig.enabled ? "Night mode: on" : "Night mode: off";
+      // No space after the colon: ">Night mode: prog" would not fit on the LCD.
+      const char* const modes[] = { "Night mode:off", "Night mode:prog", "Night mode:on" };
+      const char* mode = modes[clock_.nightConfig.mode];
       renderList(s, nightIndex_, NIGHT_COUNT, [mode](int i) -> const char* {
         const char* const labels[NIGHT_COUNT] = { mode, "Light off at", "Light on at", "Nightlight time" };
         return labels[i];

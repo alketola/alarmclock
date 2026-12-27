@@ -47,18 +47,26 @@ A hold is one second.
 
 ## Backlight at night
 
+| Night mode | Backlight |
+|---|---|
+| off | always on |
+| prog | off from "Light off at" until "Light on at" |
+| on | always off, also in daytime and while the time is unknown |
+
+Press the encoder on "Night mode" to step through off, prog and on.
+
 | Item in "Backlight" | Range | Default |
 |---|---|---|
-| Night mode | on / off | off |
+| Night mode | off / prog / on | off |
 | Light off at | HH:MM | 22:00 |
 | Light on at | HH:MM | 07:00 |
 | Nightlight time | 5 to 600 s | 35 s |
 
-- In the dark, the first press or turn only turns the light on. Each input restarts the Nightlight time.
+- While the light is meant to be off, the first press or turn only turns the light on. Each input restarts the Nightlight time.
 - When it runs out only the light goes off; the screen stays.
 - A ringing alarm turns the light on, and the first press snoozes or stops it.
-- At night, Left on the home screen turns the light off at once.
-- While the time is unknown the light stays on.
+- While the light is meant to be off, Left on the home screen turns the light off at once.
+- In prog mode the light stays on while the time is unknown.
 
 ## Behaviour
 

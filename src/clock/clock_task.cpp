@@ -12,7 +12,7 @@ namespace {
 
 AlarmLogic alarmLogic;
 Preferences prefs;
-NightConfig nightConfig = { false, 22, 0, 7, 0, NIGHTLIGHT_DEFAULT_S };
+NightConfig nightConfig = { NIGHTMODE_OFF, 22, 0, 7, 0, NIGHTLIGHT_DEFAULT_S };
 
 tm localNow() {
   time_t now = time(nullptr);
@@ -42,6 +42,7 @@ void loadNight() {
   if (prefs.getBytesLength("night") == sizeof(nightConfig)) {
     prefs.getBytes("night", &nightConfig, sizeof(nightConfig));
   }
+  if (nightConfig.mode > NIGHTMODE_ON) nightConfig.mode = NIGHTMODE_OFF;
 }
 
 // Manual setting: keeps the date if it is known.
