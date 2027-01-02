@@ -19,7 +19,8 @@ If the port is busy, it is usually the IDE's Serial Monitor: ask the user to clo
 - Each piece of hardware has one owning task.
 - New message types go in `MESSAGE_TYPES` in `src/bus/messages.h`; the trace names follow from it.
 - `src/ui/ui.cpp`, `src/ui/text_entry.h`, `src/clock/alarm_logic.cpp`,
-  `src/clock/night_logic.h`, `src/config.h` and
+  `src/clock/night_logic.h`, `src/clock/tz_rule.h`,
+  `src/clock/zones.h`, `src/config.h` and
   `src/bus/messages.h` stay free of Arduino headers so the host tests can compile them.
   Put menu and alarm behaviour there, with a test.
 - Pins and timing constants go in `src/config.h`.

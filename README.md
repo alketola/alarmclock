@@ -44,6 +44,21 @@ A hold is one second.
 | Sync now | fetch the time immediately |
 | Sync interval | 1 to 14 days, default 3 |
 | Backlight | night settings, below |
+| Time zone | pick a city; the number before it is its standard UTC offset |
+| DST:auto | press to step through auto, off and on |
+
+## Time zone
+
+| DST | Time shown |
+|---|---|
+| auto | follows the city's daylight saving rules |
+| off | standard time all year |
+| on | summer time all year |
+
+The default is Madrid. The cities are listed in `src/clock/zones.h`. After each time sync the clock
+downloads their current rules from [posix_tz_db](https://github.com/nayarsystems/posix_tz_db) over
+HTTPS and keeps them in flash. If that fails it keeps the rules it has.
+Changing the city or DST changes the displayed time, also a manually set one.
 
 ## Backlight at night
 
@@ -74,10 +89,9 @@ Press the encoder on "Night mode" to step through off, prog and on.
 - The time syncs at start-up and then at the chosen interval; a failed sync retries after 15 minutes.
   The radio is off the rest of the time.
 - After 10 minutes without input any screen returns home and unsaved input is discarded.
-- The time zone is Europe/Madrid (`TIMEZONE` in `src/config.h`).
 - The board has no battery clock: after a power cut the time is unknown until a sync or manual setting,
   and the alarm does not ring before that.
-- Alarm and night settings, sync interval and WiFi credentials are kept in flash (NVS).
+- Alarm, night and time zone settings, zone rules, sync interval and WiFi credentials are kept in flash (NVS).
 
 ## WiFi
 

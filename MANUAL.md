@@ -30,10 +30,21 @@ Turn to move, press the knob or Right to select, press Left to go back.
 | Sync now | Fetch the time now |
 | Sync interval | Every 1 to 14 days |
 | Backlight | Night settings |
+| Time zone | Pick your city |
+| DST | Daylight saving time: auto, off or on |
 
 **Setting a time:** turn to change, press for minutes, press again to save.
 
 **Entering text:** turn to choose a character and **press the knob to add it**. Hold Right to switch between a, A, 0 and symbols. Left deletes. Right finishes.
+
+## Time zone
+**Time zone** lists cities with their winter-time offset from UTC, for example `+1 Madrid`. Press to choose.
+
+**DST** (press to change):
+
+- `auto`: summer time starts and ends by itself
+- `off`: always standard (winter) time
+- `on`: always summer time
 
 ## Backlight
 **Night mode** (press to change):

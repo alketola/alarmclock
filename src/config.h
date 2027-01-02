@@ -40,7 +40,6 @@ constexpr uint16_t NIGHTLIGHT_STEP_S = 5;
 constexpr uint16_t IDLE_HOME_S = 600;  // any screen returns home after this without input
 
 // Time sync
-constexpr const char* TIMEZONE = "CET-1CEST,M3.5.0,M10.5.0/3";  // Europe/Madrid
 constexpr const char* NTP_SERVER_1 = "pool.ntp.org";
 constexpr const char* NTP_SERVER_2 = "time.google.com";
 constexpr uint8_t SYNC_DAYS_DEFAULT = 3;
@@ -48,6 +47,12 @@ constexpr uint8_t SYNC_DAYS_MAX = 14;
 constexpr uint32_t SYNC_RETRY_MS = 15UL * 60 * 1000;
 constexpr uint32_t WIFI_TIMEOUT_MS = 20000;
 constexpr uint32_t NTP_TIMEOUT_MS = 15000;
+
+// Time zone rules, fetched after each time sync
+constexpr const char* ZONES_URL =
+    "https://raw.githubusercontent.com/nayarsystems/posix_tz_db/master/zones.json";
+constexpr int ZONES_MAX_BYTES = 32 * 1024;
+constexpr int HTTP_TIMEOUT_MS = 10000;
 
 // Message trace on the serial port
 constexpr bool TRACE_ENABLED = true;

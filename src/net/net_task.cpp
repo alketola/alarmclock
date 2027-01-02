@@ -2,14 +2,17 @@
 // Credentials live in NVS flash. They are never printed or traced.
 #include "net_task.h"
 #include <Arduino.h>
+#include <HTTPClient.h>
+#include <NetworkClientSecure.h>
 #include <Preferences.h>
 #include <WiFi.h>
 #include <atomic>
 #include <esp_sntp.h>
 #include <esp_wifi.h>
 #include <esp_wps.h>
-#include <time.h>
 #include "../bus/bus.h"
+#include "../clock/tz_rule.h"
+#include "../clock/zones.h"
 #include "../config.h"
 
 namespace {
@@ -35,6 +38,49 @@ void radioOff() {
   WiFi.mode(WIFI_OFF);
 }
 
+// Sends the current rule of every listed city to the clock. On any failure the
+// clock keeps the rules it has; the next sync tries again.
+void fetchZoneRules() {
+  NetworkClientSecure client;
+  client.useBuiltinCACertBundle();  // needs the correct time, so call after NTP
+  HTTPClient http;
+  http.useHTTP10(true);  // no chunked reply, so the size is known in advance
+  http.setConnectTimeout(HTTP_TIMEOUT_MS);
+  http.setTimeout(HTTP_TIMEOUT_MS);
+  if (!http.begin(client, ZONES_URL)) return;
+  int size = http.GET() == HTTP_CODE_OK ? http.getSize() : 0;
+  String body;
+  if (size > 0 && size <= ZONES_MAX_BYTES) body = http.getString();
+  http.end();
+
+  // The file is a flat object: "Area/City":"rule",
+  for (int i = 0; i < ZONE_COUNT; i++) {
+    String key = String("\"") + ZONES[i].name + "\":\"";
+    int start = body.indexOf(key);
+    if (start < 0) continue;
+    start += key.length();
+    int end = body.indexOf('"', start);
+    if (end < 0) continue;
+    String rule = body.substring(start, end);
+    TzInfo info;
+    if (!parseTz(rule.c_str(), info)) continue;
+    Msg msg{};
+    msg.type = MSG_ZONE_RULE;
+    msg.u.rule.index = i;
+    strlcpy(msg.u.rule.rule, rule.c_str(), sizeof(msg.u.rule.rule));
+    bus_send(ACT_NET, ACT_CLOCK, msg);
+  }
+}
+
+// Not configTzTime: that would overwrite TZ, which the clock task owns.
+void startSntp() {
+  esp_sntp_stop();
+  esp_sntp_setoperatingmode(ESP_SNTP_OPMODE_POLL);
+  esp_sntp_setservername(0, NTP_SERVER_1);
+  esp_sntp_setservername(1, NTP_SERVER_2);
+  esp_sntp_init();
+}
+
 NetStatus connectAndSync(const char* ssid, const char* pass) {
   WiFi.mode(WIFI_STA);
   WiFi.begin(ssid, pass[0] ? pass : nullptr);
@@ -44,7 +90,7 @@ NetStatus connectAndSync(const char* ssid, const char* pass) {
     vTaskDelay(pdMS_TO_TICKS(200));
   }
   sntp_set_sync_status(SNTP_SYNC_STATUS_RESET);
-  configTzTime(TIMEZONE, NTP_SERVER_1, NTP_SERVER_2);
+  startSntp();
   NetStatus result = NET_SYNCED;
   start = millis();
   while (sntp_get_sync_status() != SNTP_SYNC_STATUS_COMPLETED) {
@@ -55,6 +101,7 @@ NetStatus connectAndSync(const char* ssid, const char* pass) {
     vTaskDelay(pdMS_TO_TICKS(200));
   }
   esp_sntp_stop();
+  if (result == NET_SYNCED) fetchZoneRules();
   return result;
 }
 

@@ -2,14 +2,17 @@
 #include <stdio.h>
 #include <string.h>
 #include "../config.h"
+#include "../clock/tz_rule.h"
 
 namespace {
 
-enum MenuItem { ITEM_ALARM, ITEM_ALARM_ONOFF, ITEM_WIFI, ITEM_WPS, ITEM_TIME, ITEM_SYNC, ITEM_SYNC_DAYS, ITEM_BACKLIGHT, ITEM_COUNT };
+enum MenuItem { ITEM_ALARM, ITEM_ALARM_ONOFF, ITEM_WIFI, ITEM_WPS, ITEM_TIME, ITEM_SYNC, ITEM_SYNC_DAYS, ITEM_BACKLIGHT, ITEM_ZONE, ITEM_DST, ITEM_COUNT };
 enum NightItem { NIGHT_MODE, NIGHT_OFF_AT, NIGHT_ON_AT, NIGHT_LIGHT_TIME, NIGHT_COUNT };
 const char* const MENU_LABELS[ITEM_COUNT] = {
-  "Alarm time", "Alarm on/off", "WiFi setup", "WiFi WPS", "Set time", "Sync now", "Sync interval", "Backlight"
+  "Alarm time", "Alarm on/off", "WiFi setup", "WiFi WPS", "Set time", "Sync now", "Sync interval", "Backlight",
+  "Time zone", "DST"  // the DST label is replaced by one showing the mode
 };
+const char* const DST_LABELS[] = { "DST:auto", "DST:off", "DST:on" };
 const char* const WEEKDAYS[7] = { "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat" };
 constexpr int NOTICE_SECONDS = 3;
 
@@ -34,7 +37,19 @@ void renderList(Screen& s, int index, int count, Label label) {
   }
 }
 
+// City list entry, for example "+5:30 Kolkata".
+void zoneLabel(char* buf, size_t size, int minutes, const char* city) {
+  char sign = minutes < 0 ? '-' : '+';
+  int m = minutes < 0 ? -minutes : minutes;
+  if (m % 60) snprintf(buf, size, "%c%d:%02d %s", sign, m / 60, m % 60, city);
+  else snprintf(buf, size, "%c%d %s", sign, m / 60, city);
+}
+
 }  // namespace
+
+Ui::Ui(Send send) : send_(send) {
+  for (int i = 0; i < ZONE_COUNT; i++) zoneOffset_[i] = standardOffsetMinutes(ZONES[i].rule);
+}
 
 void Ui::handle(const Msg& msg) {
   switch (msg.type) {
@@ -47,6 +62,9 @@ void Ui::handle(const Msg& msg) {
     case MSG_CLOCK_STATE: onClock(msg.u.clock); break;
     case MSG_NET_STATUS: onNetStatus(msg.u.status); break;
     case MSG_NET_CONFIG: days_ = msg.u.days; break;
+    case MSG_ZONE_OFFSET:
+      if (msg.u.offset.index < ZONE_COUNT) zoneOffset_[msg.u.offset.index] = msg.u.offset.minutes;
+      break;
     case MSG_SCAN_ITEM:
       if (state_ == SCANNING && msg.u.scan.index < MAX_SCAN) {
         copyText(networks_[msg.u.scan.index], sizeof(networks_[0]), msg.u.scan.ssid);
@@ -134,6 +152,7 @@ void Ui::onTurn(int delta, bool fast) {
     case MENU: menuIndex_ = clamp(menuIndex_ - delta, 0, ITEM_COUNT - 1); break;
     case WIFI_LIST: listIndex_ = clamp(listIndex_ - delta, 0, networkCount_ + 1); break;
     case NIGHT_MENU: nightIndex_ = clamp(nightIndex_ - delta, 0, NIGHT_COUNT - 1); break;
+    case ZONE_LIST: zoneIndex_ = clamp(zoneIndex_ - delta, 0, ZONE_COUNT - 1); break;
     case EDIT_LIGHT_SECONDS:
       editSeconds_ = clamp(editSeconds_ + accelerated * NIGHTLIGHT_STEP_S, NIGHTLIGHT_MIN_S, NIGHTLIGHT_MAX_S);
       break;
@@ -177,6 +196,15 @@ void Ui::onKey(Key key, bool hold) {
     case NIGHT_MENU:
       if (key == KEY_LEFT) state_ = hold ? HOME : MENU;
       else if (!hold) selectNightItem();
+      break;
+
+    case ZONE_LIST:
+      if (key == KEY_LEFT) {
+        state_ = hold ? HOME : MENU;
+      } else if (!hold) {
+        sendZone(zoneIndex_, clock_.dst);
+        state_ = MENU;
+      }
       break;
 
     case EDIT_LIGHT_SECONDS:
@@ -288,6 +316,13 @@ void Ui::selectMenuItem() {
       nightIndex_ = 0;
       state_ = NIGHT_MENU;
       break;
+    case ITEM_ZONE:
+      zoneIndex_ = clock_.zone < ZONE_COUNT ? clock_.zone : DEFAULT_ZONE;
+      state_ = ZONE_LIST;
+      break;
+    case ITEM_DST:
+      sendZone(clock_.zone, static_cast<DstMode>((clock_.dst + 1) % 3));  // auto, off, on
+      break;
   }
 }
 
@@ -319,6 +354,16 @@ void Ui::sendNight(const NightConfig& config) {
   Msg msg{};
   msg.type = MSG_SET_NIGHT;
   msg.u.night = config;
+  send_(ACT_CLOCK, msg);
+}
+
+void Ui::sendZone(uint8_t zone, DstMode dst) {
+  clock_.zone = zone;  // shown at once; the clock task confirms it
+  clock_.dst = dst;
+  Msg msg{};
+  msg.type = MSG_SET_ZONE;
+  msg.u.zone.index = zone;
+  msg.u.zone.dst = dst;
   send_(ACT_CLOCK, msg);
 }
 
@@ -429,8 +474,16 @@ void Ui::render() {
 
   switch (state_) {
     case HOME: renderHome(s); break;
-    case MENU:
-      renderList(s, menuIndex_, ITEM_COUNT, [](int i) { return MENU_LABELS[i]; });
+    case MENU: {
+      const char* dst = DST_LABELS[clock_.dst];
+      renderList(s, menuIndex_, ITEM_COUNT, [dst](int i) { return i == ITEM_DST ? dst : MENU_LABELS[i]; });
+      break;
+    }
+    case ZONE_LIST:
+      renderList(s, zoneIndex_, ZONE_COUNT, [this, &buf](int i) -> const char* {
+        zoneLabel(buf, sizeof(buf), zoneOffset_[i], ZONES[i].label);
+        return buf;
+      });
       break;
     case NIGHT_MENU: {
       // No space after the colon: ">Night mode: prog" would not fit on the LCD.

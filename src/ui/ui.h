@@ -3,18 +3,19 @@
 #include <functional>
 #include "text_entry.h"
 #include "../bus/messages.h"
+#include "../clock/zones.h"
 
 class Ui {
 public:
   using Send = std::function<void(ActorId to, Msg& msg)>;
-  explicit Ui(Send send) : send_(send) {}
+  explicit Ui(Send send);
 
   void handle(const Msg& msg);
 
   enum State {
     HOME, MENU, EDIT_ALARM, EDIT_TIME, EDIT_DAYS,
     NIGHT_MENU, EDIT_LIGHT_OFF, EDIT_LIGHT_ON, EDIT_LIGHT_SECONDS,
-    SCANNING, WPS_WAIT, WIFI_LIST, ENTER_SSID, ENTER_PASS, CONNECTING, NOTICE
+    ZONE_LIST, SCANNING, WPS_WAIT, WIFI_LIST, ENTER_SSID, ENTER_PASS, CONNECTING, NOTICE
   };
   State state() const { return state_; }
 
@@ -33,6 +34,7 @@ private:
   void sendNight(const NightConfig& config);
   void selectMenuItem();
   void startScan();
+  void sendZone(uint8_t zone, DstMode dst);
   void selectNetwork();
   void startPassword();
   void saveText();
@@ -52,6 +54,8 @@ private:
   int editHour_ = 0, editMinute_ = 0, editField_ = 0;
   int days_ = 3, editDays_ = 3;
   int nightIndex_ = 0, editSeconds_ = 0;
+  int zoneIndex_ = 0;
+  int16_t zoneOffset_[ZONE_COUNT] = {};  // standard time, minutes east of UTC
   int lightLeftS_ = 0;  // nightlight time remaining
   int idleS_ = 0;       // since the last input
 

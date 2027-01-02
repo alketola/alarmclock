@@ -1,11 +1,15 @@
 // Host tests for the menu, text entry and alarm logic. Run: tests/run.sh
 #include <assert.h>
 #include <stdio.h>
+#include <stdlib.h>
+#include <time.h>
 #include <string.h>
 #include <string>
 #include <vector>
 #include "../src/clock/alarm_logic.h"
 #include "../src/clock/night_logic.h"
+#include "../src/clock/tz_rule.h"
+#include "../src/clock/zones.h"
 #include "../src/config.h"
 #include "../src/ui/ui.h"
 
@@ -367,7 +371,105 @@ static void backlightMenu() {
   assert(r.ui.state() == Ui::MENU && r.line(1, ">Backlight"));
 }
 
+// UTC offset in minutes that the PC's C library gives for a TZ string.
+static int offsetAt(const char* tz, int month) {
+  setenv("TZ", tz, 1);
+  tzset();
+  tm utc{};
+  utc.tm_year = 2027 - 1900;
+  utc.tm_mon = month - 1;
+  utc.tm_mday = 15;
+  utc.tm_hour = 12;
+  time_t at = timegm(&utc);
+  tm local;
+  localtime_r(&at, &local);
+  return local.tm_gmtoff / 60;
+}
+
+static void tzRules() {
+  struct Case { const char* city; int january, july, standard, summer; };
+  const Case cases[] = {
+    { "Madrid", 60, 120, 60, 120 },
+    { "Dublin", 0, 60, 0, 60 },          // negative DST in the rule
+    { "Sydney", 660, 600, 600, 660 },    // southern hemisphere
+    { "Kathmandu", 345, 345, 345, 345 },
+    { "Tokyo", 540, 540, 540, 540 },
+    { "St Johns", -210, -150, -210, -150 },
+  };
+  for (const Case& c : cases) {
+    int i = findZone(c.city);
+    assert(i >= 0);
+    const char* rule = ZONES[i].rule;
+    char tz[TZ_RULE_LEN];
+    assert(tzString(rule, DST_AUTO, tz, sizeof(tz)));
+    assert(offsetAt(tz, 1) == c.january && offsetAt(tz, 7) == c.july);
+    assert(tzString(rule, DST_OFF, tz, sizeof(tz)));
+    assert(offsetAt(tz, 1) == c.standard && offsetAt(tz, 7) == c.standard);
+    assert(tzString(rule, DST_ON, tz, sizeof(tz)));
+    assert(offsetAt(tz, 1) == c.summer && offsetAt(tz, 7) == c.summer);
+    assert(standardOffsetMinutes(rule) == c.standard);
+  }
+  TzInfo info;
+  for (const char* bad : { "", "CET", "C-1", "<+03-3", "CET-1CEST", "CET-1CEST,M3.5.0",
+                           "CET-99", "CET-1 ", "CET-1CEST,M3.5.0,M10.5.0/3,x", "<!DOCTYPE html>",
+                           "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA0" }) {
+    assert(!parseTz(bad, info));
+  }
+}
+
+static void zoneTable() {
+  for (int i = 0; i < ZONE_COUNT; i++) {
+    TzInfo info;
+    assert(parseTz(ZONES[i].rule, info));
+    assert(findZone(ZONES[i].label) == i);  // unique, and usable as an NVS key:
+    assert(strlen(ZONES[i].label) <= 15);
+    Rig r;
+    r.clock.zone = i;
+    r.tick();
+    r.open(8);
+    int row = i % 2;
+    assert(r.screen.line[row][0] == '>');
+    assert(strstr(r.screen.line[row], ZONES[i].label));  // offset and city are not cut
+  }
+}
+
+static void zoneMenu() {
+  Rig r;
+  r.clock.zone = findZone("Madrid");
+  r.tick();
+  r.open(8);
+  assert(r.ui.state() == Ui::ZONE_LIST);
+  r.key(KEY_LEFT);
+  assert(r.ui.state() == Ui::MENU && r.sent.empty());
+  r.key(KEY_LEFT);
+
+  r.open(8);
+  r.turn(-1); r.key(KEY_OK);
+  Msg m = r.take(MSG_SET_ZONE);
+  assert(m.u.zone.index == findZone("Madrid") + 1 && m.u.zone.dst == DST_AUTO);
+  assert(r.ui.state() == Ui::MENU);
+
+  Msg offset{}; offset.type = MSG_ZONE_OFFSET;
+  offset.u.offset.index = 0; offset.u.offset.minutes = -570;
+  r.ui.handle(offset);
+  r.clock.zone = 0;
+  r.tick();
+  r.key(KEY_LEFT);
+  r.open(8);
+  assert(r.line(0, ">-9:30 "));
+
+  r.key(KEY_LEFT);
+  r.key(KEY_LEFT);
+  r.open(9);
+  assert(r.take(MSG_SET_ZONE).u.zone.dst == DST_OFF && r.line(1, ">DST:off"));
+  r.key(KEY_OK);
+  assert(r.take(MSG_SET_ZONE).u.zone.dst == DST_ON && r.line(1, ">DST:on"));
+  r.key(KEY_OK);
+  assert(r.take(MSG_SET_ZONE).u.zone.dst == DST_AUTO && r.line(1, ">DST:auto"));
+}
+
 int main() {
+  tzRules(); zoneTable(); zoneMenu();
   homeScreen(); menuNavigation(); alarmRinging(); snoozed(); editTimeAndAlarm();
   wifiSetup(); typedNetworkName(); wpsSetup(); textEntryLimits(); alarmLogic();
   nightTimes(); nightlight(); alarmAtNight(); idleReturnsHome(); backlightMenu();
